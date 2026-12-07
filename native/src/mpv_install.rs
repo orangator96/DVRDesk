@@ -1,23 +1,23 @@
-//! Getting libmpv onto a Windows PC that doesn't have it. DVRDesk doesn't
-//! ship libmpv: the available Windows builds are GPLv3 with many libraries
-//! compiled in, and redistributing one means publishing the corresponding
-//! source for all of it with every release. Instead, on request, the app
-//! downloads `libmpv-2.dll` straight from shinchiro/mpv-winbuild-cmake's
-//! GitHub releases — the user fetches it from its publisher, as they would
-//! by hand. (winget's mpv package doesn't help: it only contains mpv.exe.)
+//! Getting libmpv onto a Windows or macOS machine that doesn't have it.
+//! DVRDesk doesn't ship libmpv: prebuilt builds include GPL components,
+//! and redistributing one means publishing the corresponding source for all
+//! of it with every release. Instead, on request, the app downloads libmpv
+//! straight from its upstream publisher — the user fetches it directly,
+//! as they would by hand.
 //!
-//! shinchiro keeps only the ~30 most recent releases, so a pinned version
-//! would stop working within months. The latest release is used instead,
-//! verified against the SHA-256 digest GitHub's API reports for the asset.
-//!
-//! Linux and macOS get libmpv from the system package manager, so only the
-//! path helper exists there.
+//! Linux gets libmpv from the system package manager, so only the path
+//! helper exists there.
 
 use std::path::PathBuf;
 
 /// Where a downloaded libmpv lives (and where `mpv_sys` looks first).
 pub fn downloaded_libmpv_path() -> Option<PathBuf> {
-    crate::paths::local_data_dir().map(|d| d.join("mpv").join("libmpv-2.dll"))
+    let file = if cfg!(target_os = "macos") {
+        "libmpv.2.dylib"
+    } else {
+        "libmpv-2.dll"
+    };
+    crate::paths::local_data_dir().map(|d| d.join("mpv").join(file))
 }
 
 /// shinchiro's name for this build's architecture in its archive names.
@@ -183,6 +183,130 @@ mod windows {
         } else {
             Err("The mpv download didn't contain libmpv-2.dll.".into())
         }
+    }
+}
+
+#[cfg(target_os = "macos")]
+pub use macos::*;
+
+#[cfg(target_os = "macos")]
+mod macos {
+    use std::io::Write as _;
+    use std::sync::{Arc, Mutex};
+
+    #[cfg(target_arch = "aarch64")]
+    const DOWNLOAD_URL: &str =
+        "https://laboratory.stolendata.net/~djinn/mpv_osx/mpv-arm64-latest.tar.gz";
+    #[cfg(not(target_arch = "aarch64"))]
+    const DOWNLOAD_URL: &str =
+        "https://laboratory.stolendata.net/~djinn/mpv_osx/mpv-latest.tar.gz";
+
+    #[derive(Debug, Clone)]
+    pub enum InstallState {
+        Starting,
+        Downloading { done: u64, total: u64 },
+        Extracting,
+        Done { vulkan_missing: bool },
+        Failed(String),
+    }
+
+    /// Downloads and installs libmpv for macOS, reporting progress through `state`.
+    pub async fn install(state: Arc<Mutex<InstallState>>, ctx: egui::Context) {
+        let set = |s: InstallState| {
+            *state.lock().unwrap() = s;
+            ctx.request_repaint();
+        };
+        set(InstallState::Starting);
+        match run(&set).await {
+            Ok(()) => set(InstallState::Done {
+                vulkan_missing: false,
+            }),
+            Err(e) => {
+                crate::logline!("mpv install: {e}");
+                set(InstallState::Failed(e));
+            }
+        }
+    }
+
+    async fn run(set: &impl Fn(InstallState)) -> Result<(), String> {
+        let dest = super::downloaded_libmpv_path().ok_or("No app data folder is available.")?;
+        let dir = dest.parent().expect("libmpv path has a parent").to_path_buf();
+        std::fs::create_dir_all(&dir)
+            .map_err(|e| format!("Couldn't create {}: {e}", dir.display()))?;
+
+        let client = reqwest::Client::builder()
+            .user_agent("dvrdesk-native")
+            .build()
+            .map_err(|e| e.to_string())?;
+
+        let archive = dir.join("mpv-macos.tar.gz.part");
+        let mut file = std::fs::File::create(&archive).map_err(|e| e.to_string())?;
+        let mut resp = client
+            .get(DOWNLOAD_URL)
+            .send()
+            .await
+            .and_then(|r| r.error_for_status())
+            .map_err(|e| format!("Download failed: {e}"))?;
+        let total = resp.content_length().unwrap_or(0);
+        let mut done = 0u64;
+        set(InstallState::Downloading { done, total });
+        while let Some(chunk) = resp
+            .chunk()
+            .await
+            .map_err(|e| format!("Download failed: {e}"))?
+        {
+            file.write_all(&chunk).map_err(|e| e.to_string())?;
+            done += chunk.len() as u64;
+            set(InstallState::Downloading { done, total });
+        }
+        drop(file);
+
+        set(InstallState::Extracting);
+        let (archive2, dir2) = (archive.clone(), dir.clone());
+        tokio::task::spawn_blocking(move || extract_libmpv(&archive2, &dir2))
+            .await
+            .map_err(|e| e.to_string())??;
+        let _ = std::fs::remove_file(&archive);
+        if !dest.is_file() {
+            return Err("The mpv download didn't contain libmpv.2.dylib.".into());
+        }
+        crate::logline!("mpv install: installed {}", dest.display());
+        Ok(())
+    }
+
+    fn extract_libmpv(archive: &std::path::Path, dir: &std::path::Path) -> Result<(), String> {
+        let unpack_dir = dir.join("unpack_tmp");
+        let _ = std::fs::remove_dir_all(&unpack_dir);
+        std::fs::create_dir_all(&unpack_dir)
+            .map_err(|e| format!("Couldn't create temp folder: {e}"))?;
+
+        let status = std::process::Command::new("/usr/bin/tar")
+            .arg("-xzf")
+            .arg(archive)
+            .arg("-C")
+            .arg(&unpack_dir)
+            .status()
+            .map_err(|e| format!("Couldn't run tar: {e}"))?;
+        if !status.success() {
+            let _ = std::fs::remove_dir_all(&unpack_dir);
+            return Err("Couldn't unpack the mpv download.".into());
+        }
+
+        // Copy all .dylib files from mpv.app/Contents/MacOS/lib/ into `dir` so
+        // @loader_path / @rpath sibling dependencies resolve automatically.
+        let lib_dir = unpack_dir.join("mpv.app/Contents/MacOS/lib");
+        let entries = std::fs::read_dir(&lib_dir)
+            .map_err(|e| format!("Unexpected mpv archive layout: {e}"))?;
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.extension().and_then(|s| s.to_str()) == Some("dylib") {
+                if let Some(name) = path.file_name() {
+                    let _ = std::fs::copy(&path, dir.join(name));
+                }
+            }
+        }
+        let _ = std::fs::remove_dir_all(&unpack_dir);
+        Ok(())
     }
 }
 

@@ -3233,7 +3233,7 @@ impl eframe::App for App {
 
         if let Err(load_error) = &self.player {
             let action = ui::mpv_needed::show(ctx, &mut self.mpv_needed, load_error);
-            #[cfg(windows)]
+            #[cfg(any(windows, target_os = "macos"))]
             if action.start_download {
                 let state = std::sync::Arc::new(std::sync::Mutex::new(
                     crate::mpv_install::InstallState::Starting,

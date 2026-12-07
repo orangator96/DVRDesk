@@ -155,9 +155,9 @@ pub struct MpvApi {
     _library: Library,
 }
 
-/// Per-OS candidate library names/paths, tried in order. On Windows the
-/// copy downloaded by `mpv_install` comes first; bare names are then
-/// resolved by the normal DLL search (the app's folder, System32, PATH).
+/// Per-OS candidate library names/paths, tried in order. On Windows and macOS
+/// the copy downloaded by `mpv_install` comes first; bare names are then
+/// resolved by the normal dynamic library search.
 fn candidates() -> Vec<std::ffi::OsString> {
     let mut out: Vec<std::ffi::OsString> = Vec::new();
     if cfg!(target_os = "windows") {
@@ -168,9 +168,15 @@ fn candidates() -> Vec<std::ffi::OsString> {
         }
         out.extend(["mpv-2.dll", "mpv-1.dll", "libmpv-2.dll"].map(Into::into));
     } else if cfg!(target_os = "macos") {
+        if let Some(path) = crate::mpv_install::downloaded_libmpv_path() {
+            if path.is_file() {
+                out.push(path.into_os_string());
+            }
+        }
         out.extend(
             [
                 "libmpv.2.dylib",
+                "/Applications/mpv.app/Contents/MacOS/lib/libmpv.2.dylib",
                 "/opt/homebrew/lib/libmpv.2.dylib",
                 "/usr/local/lib/libmpv.2.dylib",
             ]

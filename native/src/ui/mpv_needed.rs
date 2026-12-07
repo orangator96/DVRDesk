@@ -1,22 +1,22 @@
 //! The "mpv is needed" dialog, shown at startup and on Play when libmpv
 //! couldn't be loaded. Before this, a missing libmpv made Play silently do
-//! nothing. On Windows it offers to download libmpv (`mpv_install`); on
-//! Linux it names the package to install.
+//! nothing. On Windows and macOS it offers to download libmpv (`mpv_install`);
+//! on Linux it names the package to install.
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 use std::sync::{Arc, Mutex};
 
 #[derive(Default)]
 pub struct MpvNeededState {
     pub open: bool,
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     pub install: Option<Arc<Mutex<crate::mpv_install::InstallState>>>,
 }
 
 #[derive(Default)]
 pub struct MpvNeededAction {
     /// Caller spawns `mpv_install::install` with this state.
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     pub start_download: bool,
     pub restart: bool,
 }
@@ -47,15 +47,19 @@ pub fn show(ctx: &egui::Context, state: &mut MpvNeededState, load_error: &str) -
     action
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 fn body(ui: &mut egui::Ui, state: &mut MpvNeededState, action: &mut MpvNeededAction) {
     use crate::mpv_install::InstallState;
 
-    ui.label(
-        "DVRDesk plays video with mpv, which isn't installed on this PC. DVRDesk can \
-         download it for you (about 30 MB) from the mpv builds published at \
-         github.com/shinchiro/mpv-winbuild-cmake.",
-    );
+    if cfg!(target_os = "macos") {
+        ui.label(
+            "DVRDesk plays video with mpv, which isn't installed on this Mac. DVRDesk can              download it for you (about 25 MB) from the official macOS builds listed at mpv.io.",
+        );
+    } else {
+        ui.label(
+            "DVRDesk plays video with mpv, which isn't installed on this PC. DVRDesk can              download it for you (about 30 MB) from the mpv builds published at              github.com/shinchiro/mpv-winbuild-cmake.",
+        );
+    }
     ui.add_space(8.0);
     let current = state.install.as_ref().map(|s| s.lock().unwrap().clone());
     match current {
@@ -81,12 +85,22 @@ fn body(ui: &mut egui::Ui, state: &mut MpvNeededState, action: &mut MpvNeededAct
             });
         }
         Some(InstallState::Downloading { done, total }) => {
-            let fraction = if total > 0 { done as f32 / total as f32 } else { 0.0 };
-            ui.add(egui::ProgressBar::new(fraction).text(format!(
-                "Downloading… {:.1} of {:.1} MB",
-                done as f64 / 1_048_576.0,
-                total as f64 / 1_048_576.0
-            )));
+            if total > 0 {
+                let fraction = done as f32 / total as f32;
+                ui.add(egui::ProgressBar::new(fraction).text(format!(
+                    "Downloading… {:.1} of {:.1} MB",
+                    done as f64 / 1_048_576.0,
+                    total as f64 / 1_048_576.0
+                )));
+            } else {
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    ui.label(format!(
+                        "Downloading… {:.1} MB",
+                        done as f64 / 1_048_576.0
+                    ));
+                });
+            }
         }
         Some(InstallState::Extracting) => {
             ui.horizontal(|ui| {
@@ -102,8 +116,7 @@ fn body(ui: &mut egui::Ui, state: &mut MpvNeededState, action: &mut MpvNeededAct
             if vulkan_missing {
                 ui.colored_label(
                     egui::Color32::from_rgb(224, 123, 0),
-                    "This PC's graphics driver doesn't include Vulkan, which mpv needs. If video \
-                     still doesn't play after restarting, update your graphics driver.",
+                    "This PC's graphics driver doesn't include Vulkan, which mpv needs. If video                      still doesn't play after restarting, update your graphics driver.",
                 );
             }
             if ui.button("Restart DVRDesk").clicked() {
@@ -113,7 +126,7 @@ fn body(ui: &mut egui::Ui, state: &mut MpvNeededState, action: &mut MpvNeededAct
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 fn body(ui: &mut egui::Ui, state: &mut MpvNeededState, _action: &mut MpvNeededAction) {
     ui.label("DVRDesk plays video with libmpv, which isn't installed. Install it with your package manager, then restart DVRDesk:");
     ui.add_space(4.0);
