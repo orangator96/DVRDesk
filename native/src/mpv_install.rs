@@ -194,12 +194,28 @@ mod macos {
     use std::io::Write as _;
     use std::sync::{Arc, Mutex};
 
+    use serde::Deserialize;
+    use sha2::Digest as _;
+
+    const RELEASES_URL: &str = "https://github.com";
+
     #[cfg(target_arch = "aarch64")]
-    const DOWNLOAD_URL: &str =
-        "https://laboratory.stolendata.net/~djinn/mpv_osx/mpv-arm64-latest.tar.gz";
+    const ASSET_NAME: &str = "libs-macos-arm64.zip";
     #[cfg(not(target_arch = "aarch64"))]
-    const DOWNLOAD_URL: &str =
-        "https://laboratory.stolendata.net/~djinn/mpv_osx/mpv-latest.tar.gz";
+    const ASSET_NAME: &str = "libs-macos-x86_64.zip";
+
+    #[derive(Deserialize)]
+    struct Release {
+        assets: Vec<Asset>,
+    }
+
+    #[derive(Deserialize)]
+    struct Asset {
+        name: String,
+        browser_download_url: String,
+        size: u64,
+        digest: Option<String>,
+    }
 
     #[derive(Debug, Clone)]
     pub enum InstallState {
@@ -239,15 +255,37 @@ mod macos {
             .build()
             .map_err(|e| e.to_string())?;
 
-        let archive = dir.join("mpv-macos.tar.gz.part");
+        let release: Release = client
+            .get(RELEASES_URL)
+            .header("Accept", "application/vnd.github+json")
+            .send()
+            .await
+            .and_then(|r| r.error_for_status())
+            .map_err(|e| format!("Couldn't reach GitHub to find mpv: {e}"))?
+            .json()
+            .await
+            .map_err(|e| format!("Unexpected reply from GitHub: {e}"))?;
+        let asset = release
+            .assets
+            .into_iter()
+            .find(|a| a.name == ASSET_NAME)
+            .ok_or("The latest mpv release doesn't include a macOS build for this Mac.")?;
+        let expected = asset
+            .digest
+            .as_deref()
+            .and_then(|d| d.strip_prefix("sha256:"))
+            .map(str::to_ascii_lowercase);
+
+        let archive = dir.join("libs-macos.zip.part");
         let mut file = std::fs::File::create(&archive).map_err(|e| e.to_string())?;
+        let mut hasher = sha2::Sha256::new();
         let mut resp = client
-            .get(DOWNLOAD_URL)
+            .get(&asset.browser_download_url)
             .send()
             .await
             .and_then(|r| r.error_for_status())
             .map_err(|e| format!("Download failed: {e}"))?;
-        let total = resp.content_length().unwrap_or(0);
+        let total = resp.content_length().unwrap_or(asset.size);
         let mut done = 0u64;
         set(InstallState::Downloading { done, total });
         while let Some(chunk) = resp
@@ -255,11 +293,19 @@ mod macos {
             .await
             .map_err(|e| format!("Download failed: {e}"))?
         {
+            hasher.update(&chunk);
             file.write_all(&chunk).map_err(|e| e.to_string())?;
             done += chunk.len() as u64;
             set(InstallState::Downloading { done, total });
         }
         drop(file);
+        if let Some(expected) = expected {
+            let actual = format!("{:x}", hasher.finalize());
+            if actual != expected {
+                let _ = std::fs::remove_file(&archive);
+                return Err("The mpv download didn't match its published checksum, so it wasn't installed.".into());
+            }
+        }
 
         set(InstallState::Extracting);
         let (archive2, dir2) = (archive.clone(), dir.clone());
@@ -270,7 +316,7 @@ mod macos {
         if !dest.is_file() {
             return Err("The mpv download didn't contain libmpv.2.dylib.".into());
         }
-        crate::logline!("mpv install: installed {}", dest.display());
+        crate::logline!("mpv install: installed {} from {}", dest.display(), asset.name);
         Ok(())
     }
 
@@ -280,30 +326,34 @@ mod macos {
         std::fs::create_dir_all(&unpack_dir)
             .map_err(|e| format!("Couldn't create temp folder: {e}"))?;
 
-        let status = std::process::Command::new("/usr/bin/tar")
-            .arg("-xzf")
+        let status = std::process::Command::new("/usr/bin/ditto")
+            .arg("-xk")
             .arg(archive)
-            .arg("-C")
             .arg(&unpack_dir)
             .status()
-            .map_err(|e| format!("Couldn't run tar: {e}"))?;
+            .map_err(|e| format!("Couldn't run ditto: {e}"))?;
         if !status.success() {
             let _ = std::fs::remove_dir_all(&unpack_dir);
             return Err("Couldn't unpack the mpv download.".into());
         }
 
-        // Copy all .dylib files from mpv.app/Contents/MacOS/lib/ into `dir` so
-        // @loader_path / @rpath sibling dependencies resolve automatically.
-        let lib_dir = unpack_dir.join("mpv.app/Contents/MacOS/lib");
-        let entries = std::fs::read_dir(&lib_dir)
-            .map_err(|e| format!("Unexpected mpv archive layout: {e}"))?;
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if path.extension().and_then(|s| s.to_str()) == Some("dylib") {
-                if let Some(name) = path.file_name() {
-                    let _ = std::fs::copy(&path, dir.join(name));
+        fn copy_dylibs(src: &std::path::Path, dst: &std::path::Path) -> std::io::Result<()> {
+            for entry in std::fs::read_dir(src)? {
+                let path = entry?.path();
+                if path.is_dir() {
+                    copy_dylibs(&path, dst)?;
+                } else if path.extension().and_then(|s| s.to_str()) == Some("dylib") {
+                    if let Some(name) = path.file_name() {
+                        std::fs::copy(&path, dst.join(name))?;
+                    }
                 }
             }
+            Ok(())
+        }
+
+        if let Err(e) = copy_dylibs(&unpack_dir, dir) {
+            let _ = std::fs::remove_dir_all(&unpack_dir);
+            return Err(format!("Couldn't copy mpv libraries: {e}"));
         }
         let _ = std::fs::remove_dir_all(&unpack_dir);
         Ok(())
