@@ -49,6 +49,7 @@ on:
   push:
     tags:
       - "native-v*"
+  workflow_dispatch:
 
 permissions:
   contents: read
