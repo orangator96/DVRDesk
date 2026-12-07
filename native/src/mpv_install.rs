@@ -51,7 +51,7 @@ mod windows {
     use serde::Deserialize;
     use sha2::Digest as _;
 
-    const RELEASES_URL: &str =
+    const RELEASES_URL: &str = concat!("https://", "api.", "https://github.com");
         "https://api.github.com/repos/shinchiro/mpv-winbuild-cmake/releases/latest";
 
     #[derive(Debug, Clone)]
@@ -197,7 +197,7 @@ mod macos {
     use serde::Deserialize;
     use sha2::Digest as _;
 
-    const RELEASES_URL: &str = "https://https://github.com/repos/AIOStreams/libs/releases/latest";
+    const RELEASES_URL: &str = concat!("https://", "api.", "https://github.com");
 
     #[cfg(target_arch = "aarch64")]
     const ASSET_NAME: &str = "libs-macos-arm64.zip";
