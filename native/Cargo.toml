@@ -28,7 +28,7 @@ base64 = "0.22"
 
 # Reads the old Tauri app's WebView2 localStorage for the settings import
 # (`src/migration.rs`). Windows only — Linux reads WebKitGTK's SQLite instead.
-[target.'cfg(windows)'.dependencies]
+[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
 rusty-leveldb = "4.0.1"
 # Downloading libmpv on first run (`src/mpv_install.rs`): the mpv-dev
 # archive is 7z with a BCJ2 filter, which sevenz-rust2 handles.
@@ -38,7 +38,7 @@ sha2 = "0.10"
 # Embeds the .exe's own icon (Explorer, taskbar pinning, Alt-Tab) — see
 # build.rs. Build scripts compile for the host, and the Windows release job
 # builds on Windows, so this is never fetched for Linux builds.
-[target.'cfg(windows)'.build-dependencies]
+[target.'cfg(any(windows, target_os = "macos"))'.build-dependencies]
 winresource = "0.1"
 
 [profile.dev]
