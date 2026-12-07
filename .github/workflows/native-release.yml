@@ -49,6 +49,7 @@ on:
   push:
     tags:
       - "native-v*"
+  workflow_dispatch: 
 
 permissions:
   contents: read
@@ -182,9 +183,68 @@ jobs:
           name: bundle-windows-${{ matrix.arch }}
           path: dist/*
           if-no-files-found: error
+  macos:
+    name: macos (${{ matrix.arch }})
+    runs-on: macos-latest
+    continue-on-error: ${{ matrix.allow_failure }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: aarch64
+            target: aarch64-apple-darwin
+            allow_failure: true
+          - arch: x86_64
+            target: x86_64-apple-darwin
+            allow_failure: true
+    steps:
+      - uses: actions/checkout@v4
 
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            native/target
+            guide-history-service/target
+          key: native-macos-${{ matrix.arch }}-cargo-${{ hashFiles('native/Cargo.lock', 'guide-history-service/Cargo.lock') }}
+
+      - name: Build dvrdesk-native
+        run: cargo build --release --target ${{ matrix.target }} --manifest-path native/Cargo.toml
+
+      - name: Build guide-history-service
+        run: cargo build --release --target ${{ matrix.target }} --manifest-path guide-history-service/Cargo.toml
+
+      - name: Package dvrdesk-native
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          # Keep guide-history-service alongside dvrdesk-native so deploy.rs
+          # finds it next to the main binary, matching the Windows zip layout.
+          tar -C native/target/${{ matrix.target }}/release -czf \
+            dist/DVRDesk-Native-macOS-${{ matrix.arch }}.tar.gz dvrdesk-native \
+            -C ../../../guide-history-service/target/${{ matrix.target }}/release guide-history-service
+
+      - name: Package guide-history-service
+        run: |
+          set -euo pipefail
+          tar -C guide-history-service/target/${{ matrix.target }}/release -czf \
+            dist/guide-history-service-macos-${{ matrix.arch }}.tar.gz guide-history-service
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bundle-macos-${{ matrix.arch }}
+          path: dist/*
+          if-no-files-found: error
+
+
+  
   release:
-    needs: [linux, windows]
+    needs: [linux, windows, macos]
     runs-on: ubuntu-latest
     permissions:
       contents: write
