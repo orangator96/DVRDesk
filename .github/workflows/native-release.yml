@@ -50,10 +50,6 @@ on:
     tags:
       - "native-v*"
   workflow_dispatch:
-<<<<<<< HEAD
-=======
-  workflow_dispatch:
->>>>>>> 63cd8aa (Add macOS app bundle, DMG packaging, and in-app mpv downloader)
 
 permissions:
   contents: read
@@ -187,93 +183,6 @@ jobs:
           name: bundle-windows-${{ matrix.arch }}
           path: dist/*
           if-no-files-found: error
-<<<<<<< HEAD
-
-  macos:
-    name: macos (${{ matrix.arch }})
-    runs-on: macos-latest
-    continue-on-error: ${{ matrix.allow_failure }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - arch: aarch64
-            target: aarch64-apple-darwin
-            allow_failure: true
-          - arch: x86_64
-            target: x86_64-apple-darwin
-            allow_failure: true
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: ${{ matrix.target }}
-
-      - uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            native/target
-            guide-history-service/target
-          key: native-macos-${{ matrix.arch }}-cargo-${{ hashFiles('native/Cargo.lock', 'guide-history-service/Cargo.lock') }}
-
-      - name: Build dvrdesk-native
-        run: cargo build --release --target ${{ matrix.target }} --manifest-path native/Cargo.toml
-
-      - name: Build guide-history-service
-        run: cargo build --release --target ${{ matrix.target }} --manifest-path guide-history-service/Cargo.toml
-
-      - name: Package DVRDesk.app and .dmg
-        run: |
-          set -euo pipefail
-          mkdir -p dist stage-dmg/DVRDesk.app/Contents/MacOS stage-dmg/DVRDesk.app/Contents/Resources
-          cp native/target/${{ matrix.target }}/release/dvrdesk-native stage-dmg/DVRDesk.app/Contents/MacOS/
-          cp guide-history-service/target/${{ matrix.target }}/release/guide-history-service stage-dmg/DVRDesk.app/Contents/MacOS/
-          cp src-tauri/icons/icon.icns stage-dmg/DVRDesk.app/Contents/Resources/AppIcon.icns || true
-          cat > stage-dmg/DVRDesk.app/Contents/Info.plist << 'EOF'
-          <?xml version="1.0" encoding="UTF-8"?>
-          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://apple.com">
-          <plist version="1.0">
-          <dict>
-            <key>CFBundleExecutable</key>
-            <string>dvrdesk-native</string>
-            <key>CFBundleIdentifier</key>
-            <string>com.dvrdesk.native</string>
-            <key>CFBundleName</key>
-            <string>DVRDesk</string>
-            <key>CFBundleDisplayName</key>
-            <string>DVRDesk</string>
-            <key>CFBundlePackageType</key>
-            <string>APPL</string>
-            <key>CFBundleIconFile</key>
-            <string>AppIcon</string>
-            <key>NSHighResolutionCapable</key>
-            <true/>
-          </dict>
-          </plist>
-          EOF
-          ln -s /Applications stage-dmg/Applications
-          hdiutil create -volname "DVRDesk Native" -srcfolder stage-dmg -ov -format UDZO \
-            dist/DVRDesk-Native-macOS-${{ matrix.arch }}.dmg
-
-      - name: Package guide-history-service
-        run: |
-          set -euo pipefail
-          tar -C guide-history-service/target/${{ matrix.target }}/release -czf \
-            dist/guide-history-service-macos-${{ matrix.arch }}.tar.gz guide-history-service
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: bundle-macos-${{ matrix.arch }}
-          path: dist/*
-          if-no-files-found: error
-
-  release:
-    if: startsWith(github.ref, 'refs/tags/native-v')
-    needs: [linux, windows, macos]
-=======
 
   macos:
     name: macos (${{ matrix.arch }})
@@ -357,9 +266,7 @@ jobs:
           if-no-files-found: error
 
   release:
-    if: startsWith(github.ref, 'refs/tags/native-v')
     needs: [linux, windows, macos]
->>>>>>> 63cd8aa (Add macOS app bundle, DMG packaging, and in-app mpv downloader)
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -403,17 +310,15 @@ jobs:
             # reason this two-step dance exists instead of a single
             # `--draft` create.
             #
-            # --latest=false: installed 1.x clients (v1.14.x and older)
-            # only check GitHub's repo-wide /releases/latest, and can't
-            # parse a native-v* tag, so a native release marked Latest
-            # silently switches their update banner off. Keep a v* release
-            # as Latest. Leave "Set as the latest release" unticked when
-            # publishing this draft too.
+            # Native is the mainstream release, so publish this draft with
+            # "Set as the latest release" ticked. Installed 1.x clients on
+            # v1.14.x and older read /releases/latest and can't parse a
+            # native-v* tag, so their update notice goes quiet; v1.15.0+
+            # lists releases and picks the newest v* tag instead.
             gh release create "${GITHUB_REF_NAME}" \
               --target "${GITHUB_SHA}" \
               --title "$TITLE" \
-              --notes "Built from ${GITHUB_SHA}." \
-              --latest=false
-            gh release edit "${GITHUB_REF_NAME}" --draft --latest=false
+              --notes "Built from ${GITHUB_SHA}."
+            gh release edit "${GITHUB_REF_NAME}" --draft
           fi
           gh release upload "${GITHUB_REF_NAME}" staging/* --clobber
