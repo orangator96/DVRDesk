@@ -197,7 +197,7 @@ mod macos {
     use serde::Deserialize;
     use sha2::Digest as _;
 
-    const RELEASES_URL: &str = "https://github.com";
+    const RELEASES_URL: &str = "https://https://github.com/repos/AIOStreams/libs/releases/latest";
 
     #[cfg(target_arch = "aarch64")]
     const ASSET_NAME: &str = "libs-macos-arm64.zip";

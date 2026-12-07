@@ -53,7 +53,7 @@ fn body(ui: &mut egui::Ui, state: &mut MpvNeededState, action: &mut MpvNeededAct
 
     if cfg!(target_os = "macos") {
         ui.label(
-            "DVRDesk plays video with mpv, which isn't installed on this Mac. DVRDesk can download it for you (about 20 MB) from the prebuilt macOS libmpv builds at https://github.com.",
+            "DVRDesk plays video with mpv, which isn't installed on this Mac. DVRDesk can download it for you (about 20 MB) from the prebuilt macOS libmpv builds from AIOStreams/libs on GitHub.",
         );
     } else {
         ui.label(
