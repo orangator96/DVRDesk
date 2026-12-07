@@ -202,7 +202,7 @@ pub fn show(
     // there mpv's new-frame callback requests repaints for the video, and
     // this only keeps the clock and control auto-hide ticking while paused.
     // The PIP window repaints along with the main one.
-    if crate::ui::wayland_session() {
+    if crate::ui::wayland_session() || cfg!(target_os = "macos") {
         ctx.request_repaint_after(Duration::from_millis(250));
     } else {
         ctx.request_repaint();

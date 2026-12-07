@@ -63,6 +63,7 @@ impl Player {
 
             set_option(api, handle, "vo", "libmpv");
             set_option(api, handle, "hwdec", "auto-safe");
+            set_option(api, handle, "deinterlace", "auto");
             set_option(api, handle, "keep-open", "yes");
             set_option(api, handle, "osc", "no");
             // mpv's yt-dlp fallback for URLs it can't open: never useful for

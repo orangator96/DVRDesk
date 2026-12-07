@@ -3392,7 +3392,7 @@ fn repaint_notifier(ctx: egui::Context) -> Box<dyn Fn() + Send + Sync> {
         .spawn(move || {
             while rx.recv().is_ok() {
                 thread_pending.store(false, Ordering::Release);
-                ctx.request_repaint_of(egui::ViewportId::ROOT);
+                ctx.request_repaint();
             }
         })
         .expect("failed to spawn the mpv repaint thread");

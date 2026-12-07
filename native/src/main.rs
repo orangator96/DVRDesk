@@ -56,7 +56,7 @@ fn main() -> eframe::Result<()> {
         // responding. Without vsync swaps never wait; the player paces its
         // repaints from mpv's new-frame callback instead (see
         // `player_overlay::show`).
-        vsync: !ui::wayland_session(),
+        vsync: !ui::wayland_session() && !cfg!(target_os = "macos"),
         viewport: egui::ViewportBuilder::default()
             .with_inner_size([1280.0, 800.0])
             .with_min_inner_size([900.0, 600.0])
