@@ -1,12 +1,17 @@
-//! Getting libmpv onto a Windows or macOS machine that doesn't have it.
-//! DVRDesk doesn't ship libmpv: prebuilt builds include GPL components,
-//! and redistributing one means publishing the corresponding source for all
-//! of it with every release. Instead, on request, the app downloads libmpv
-//! straight from its upstream publisher — the user fetches it directly,
-//! as they would by hand.
+//! Getting libmpv onto a Windows PC that doesn't have it. DVRDesk doesn't
+//! ship libmpv: the available Windows builds are GPLv3 with many libraries
+//! compiled in, and redistributing one means publishing the corresponding
+//! source for all of it with every release. Instead, on request, the app
+//! downloads `libmpv-2.dll` straight from shinchiro/mpv-winbuild-cmake's
+//! GitHub releases — the user fetches it from its publisher, as they would
+//! by hand. (winget's mpv package doesn't help: it only contains mpv.exe.)
 //!
-//! Linux gets libmpv from the system package manager, so only the path
-//! helper exists there.
+//! shinchiro keeps only the ~30 most recent releases, so a pinned version
+//! would stop working within months. The latest release is used instead,
+//! verified against the SHA-256 digest GitHub's API reports for the asset.
+//!
+//! Linux and macOS get libmpv from the system package manager, so only the
+//! path helper exists there.
 
 use std::path::PathBuf;
 
@@ -51,7 +56,7 @@ mod windows {
     use serde::Deserialize;
     use sha2::Digest as _;
 
-    const RELEASES_URL: &str = concat!("https://", "api.", "https://github.com");
+    const RELEASES_URL: &str =
         "https://api.github.com/repos/shinchiro/mpv-winbuild-cmake/releases/latest";
 
     #[derive(Debug, Clone)]
@@ -197,7 +202,8 @@ mod macos {
     use serde::Deserialize;
     use sha2::Digest as _;
 
-    const RELEASES_URL: &str = concat!("https://", "api.", "https://github.com");
+    const RELEASES_URL: &str =
+        "https://api.github.com/repos/AIOStreams/libs/releases/latest";
 
     #[cfg(target_arch = "aarch64")]
     const ASSET_NAME: &str = "libs-macos-arm64.zip";
